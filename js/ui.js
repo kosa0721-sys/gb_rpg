@@ -41,7 +41,7 @@ function say(lines, opts = {}) {
         this.pages[this.page].forEach((ln, i) => { const part = [...ln].slice(0, Math.max(0, n)).join(''); n -= [...ln].length; drawText(part, 8, this.y + 8 + i * 12); });
         if (this.update && this.shown >= this.total() && (this.blink >> 4) % 2 === 0) drawText('▼', 144, this.y + 36);
       } };
-    if (opts.shake) Game.shake = 16;
+    if (opts.shake) Game.shake = 16; // ゆっくり小さく揺れるだけ（点滅なし）
     Game.lastMsg = w;
     UI.push(w);
   });

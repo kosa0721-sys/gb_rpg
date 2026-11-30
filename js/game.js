@@ -50,11 +50,12 @@ const G = {
   has: id => Bag.has(id), addItem: id => Bag.add(id), gold: () => Game.S.gold, addGold: n => { Game.S.gold = Math.max(0, Math.min(99999, Game.S.gold + n)); },
   sfx: n => Audio8.sfx(n), bgm: n => Audio8.play(n),
   fullHeal() { Game.S.hp = P.maxhp(); Game.S.mp = P.maxmp(); Game.S.poison = false; },
-  async sleep() { Audio8.play(null); await fadeOut(true); G.fullHeal(); Audio8.sfx('heal'); await wait(50); await fadeIn(); Audio8.play(Game.map.bgm); saveGame(true); },
+  async sleep() { Audio8.play(null); await fadeOut(); G.fullHeal(); Audio8.sfx('heal'); await wait(50); await fadeIn(); Audio8.play(Game.map.bgm); saveGame(true); },
   event: name => DATA.events[name](G),
   battle: id => Battle.start(id),
   shop: id => Shop.open(id),
   ending: () => Ending.run(),
+  saveAuto: () => saveGame(true),
 };
 
 // ---------- セーブ ----------
@@ -72,8 +73,9 @@ function newState(name) {
 // ---------- マップ ----------
 function tileAt(x, y) { const m = Game.map; const row = m.rows[y]; const c = row ? row[x] : undefined; return c === undefined ? m.fill : c; }
 function npcAt(x, y, ignore) {
-  return Game.npcs.find(n => n !== ignore && !n.hidden && ((n.x === x && n.y === y) || (n.moving && n.tx === x && n.ty === y) || (n.def.big && x >= n.x && x <= n.x + 1 && y >= n.y && y <= n.y + 1)));
+  return Game.npcs.find(n => n !== ignore && !npcGone(n) && ((n.x === x && n.y === y) || (n.moving && n.tx === x && n.ty === y) || (n.def.big && x >= n.x && x <= n.x + 1 && y >= n.y && y <= n.y + 1)));
 }
+function npcGone(n) { return n.hidden || (n.def.unless && Game.S && Game.S.flags[n.def.unless]); }
 function passable(x, y, who) {
   const m = Game.map; if (x < 0 || y < 0 || x >= m.rows[0].length || y >= m.rows.length) return false;
   const t = DATA.tiles[tileAt(x, y)]; if (!t || !t.pass) return false;
@@ -90,7 +92,7 @@ function loadMap(id, x, y, dir) {
 }
 async function warpTo(id, x, y, dir, sfx = 'door') {
   Game.busy = true; Audio8.sfx(sfx);
-  await fadeOut(true); loadMap(id, x, y, dir); saveGame(true);
+  await fadeOut(); loadMap(id, x, y, dir); saveGame(true);
   await wait(4); await fadeIn(); Game.busy = false;
 }
 
@@ -137,7 +139,7 @@ function toast(m) { toastMsg = m; toastT = 90; }
 function onStep() {
   const S = Game.S, p = Game.p; S.steps++;
   if (S.poison) {
-    if (S.hp > 1) { S.hp--; Audio8.sfx('poison'); Game.flash = 4; }
+    if (S.hp > 1) { S.hp--; Audio8.sfx('poison'); }
   }
   if (P.acc() === 'regen' && S.steps % 2 === 0) S.hp = Math.min(P.maxhp(), S.hp + 1);
   // ワープ
@@ -204,13 +206,13 @@ function camera() {
 }
 function tileSprite(c, x, y) {
   const t = DATA.tiles[c]; if (!t) return SPR.blank;
-  if (t.spr === 'water') return (Game.frame >> 5) % 2 ? SPR.water2 : SPR.water;
+  if (t.spr === 'water') return (Game.frame % 96) < 48 ? SPR.water : SPR.water2;
   if (t.spr === 'chest') { const ch = (Game.map.chests || []).find(k => k.x === x && k.y === y); if (ch && Game.S.flags[ch.flag]) return SPR.chestOpen; }
   return SPR[t.spr] || SPR.blank;
 }
 function fieldDraw() {
   const { cx, cy, px, py } = camera(), m = Game.map;
-  const sx = Game.shake ? ((Game.shake & 2) ? 2 : -2) : 0;
+  const sx = Game.shake ? ((Game.shake & 4) ? 2 : -2) : 0;
   ctx.save(); ctx.translate(sx, 0);
   fillScreen(m.fill === '#' ? 3 : 0);
   const x0 = Math.floor(cx / TS) - 1, y0 = Math.floor(cy / TS) - 1;
@@ -218,7 +220,7 @@ function fieldDraw() {
   // 台座の玉
   const ped = m.pedestal; if (ped && Game.S.flags.bossDown && !Bag.has('orb')) ctx.drawImage(SPR.orb, ped.x * TS - cx + 3, ped.y * TS - cy - 1 + ((Game.frame >> 4) % 2));
   // NPC
-  const ents = Game.npcs.filter(n => !n.hidden).map(n => {
+  const ents = Game.npcs.filter(n => !npcGone(n)).map(n => {
     let x = n.x * TS, y = n.y * TS; if (n.moving) { x += (n.tx - n.x) * n.prog; y += (n.ty - n.y) * n.prog; }
     return { y, draw: () => { const fr = SPR['npc_' + n.def.spr]; ctx.drawImage(fr[(Game.frame >> 5) % 2], x - cx, y - cy - (n.def.big ? 0 : 2)); } };
   });
@@ -227,7 +229,6 @@ function fieldDraw() {
   ents.sort((a, b) => a.y - b.y).forEach(e => e.draw());
   if (m.dark) drawDark(px - cx + 8, py - cy + 8);
   ctx.restore();
-  if (Game.flash) { Game.flash--; }
 }
 function buildDarkMask() {
   const r = new Raster(W * 2, H * 2), R1 = 50, R2 = 62;

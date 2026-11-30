@@ -373,7 +373,7 @@ DATA.events = {
     await G.say(['「この たまの ちからで', 'せかいを やみに', 'そめてくれるわ！」']);
     const r = await G.battle('dragon');
     if (r === 'win') {
-      G.setFlag('bossDown');
+      G.setFlag('bossDown'); G.saveAuto();
       await G.say(['ダークドラゴは', 'やみに とけて きえた……']);
       await G.say(['おくの だいざで', 'なにかが ひかっている。']);
     }

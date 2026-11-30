@@ -1,5 +1,5 @@
-const CACHE_NAME = 'gb-rpg-v1';
-const V = '?v=1';
+const CACHE_NAME = 'gb-rpg-v2';
+const V = '?v=2';
 const ASSETS = ['./', './index.html', './style.css' + V, './manifest.json',
   ...['font', 'sprites', 'data', 'audio', 'core', 'ui', 'game', 'battle', 'main'].map(n => `./js/${n}.js${V}`),
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-192.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-48.png'];

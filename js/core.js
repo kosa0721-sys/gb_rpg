@@ -2,7 +2,7 @@
 'use strict';
 const W = 160, H = 144, TS = 16;
 const screen = document.getElementById('screen');
-const ctx = screen.getContext('2d', { willReadFrequently: true });
+const ctx = screen.getContext('2d');
 ctx.imageSmoothingEnabled = false;
 
 // ---------- 乱数（テスト用にシード可） ----------
@@ -134,20 +134,12 @@ let TURBO = false;
 function wait(frames) { return new Promise(r => { if (TURBO) frames = Math.min(frames, 1); Timers.push({ t: frames, r }); }); }
 function tickTimers() { for (let i = Timers.length - 1; i >= 0; i--) { if (--Timers[i].t <= 0) { const r = Timers[i].r; Timers.splice(i, 1); r(); } } }
 
-// ---------- パレット変換（フェード・フラッシュ） ----------
-let FADE = 0; // -3..3  正=暗く 負=明るく
-let INVERT = false;
-const RED2IDX = new Map(PAL_RGB.map((c, i) => [c[0], i]));
+// ---------- フェード（画面の読み戻しはしない・点滅なし） ----------
+// FADE: 0〜1 の暗さ。いちばん暗い色を半透明で重ねるだけの、なめらかなフェード。
+let FADE = 0;
 function postFx() {
-  if (!FADE && !INVERT) return;
-  const im = ctx.getImageData(0, 0, W, H), d = im.data;
-  for (let i = 0; i < d.length; i += 4) {
-    let k = RED2IDX.get(d[i]); if (k === undefined) k = 0;
-    if (INVERT) k = 3 - k;
-    k = Math.max(0, Math.min(3, k + FADE));
-    const c = PAL_RGB[k]; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
-  }
-  ctx.putImageData(im, 0, 0);
+  if (FADE <= 0) return;
+  ctx.globalAlpha = Math.min(1, FADE); ctx.fillStyle = PAL[3]; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
 }
-async function fadeOut(dark = true) { for (let i = 1; i <= 3; i++) { FADE = dark ? i : -i; await wait(5); } }
-async function fadeIn() { const s = Math.sign(FADE); for (let i = 2; i >= 0; i--) { FADE = s * i; await wait(5); } FADE = 0; }
+async function fadeOut() { for (let i = 1; i <= 6; i++) { FADE = i / 6; await wait(2); } FADE = 1; }
+async function fadeIn() { for (let i = 5; i >= 0; i--) { FADE = i / 6; await wait(2); } FADE = 0; }

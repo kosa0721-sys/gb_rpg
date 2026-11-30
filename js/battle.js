@@ -6,9 +6,8 @@ const Battle = {
     const m = DATA.monsters[id];
     const prevMode = Game.mode;
     Audio8.play(null); Audio8.sfx('encounter');
-    for (let i = 0; i < 3; i++) { INVERT = true; await wait(4); INVERT = false; await wait(4); }
-    await fadeOut(true);
-    this.B = { id, m, hp: m.hp, log: [], typing: null, blink: 0, sink: 0, guard: false, shake: 0, flash: 0, spr: SPR['mon_' + m.spr], over: false };
+    await fadeOut();
+    this.B = { id, m, hp: m.hp, log: [], typing: null, eshake: 0, sink: 0, guard: false, shake: 0, spr: SPR['mon_' + m.spr], over: false };
     Game.mode = 'battle';
     Audio8.play(m.boss ? 'boss' : 'battle');
     await fadeIn();
@@ -16,7 +15,7 @@ const Battle = {
     try { result = await this.loop(); } catch (e) { console.error(e); result = 'run'; }
     UI.stack = [];
     if (result === 'lose') { await this.defeat(); return 'lose'; }
-    await fadeOut(true);
+    await fadeOut();
     Game.mode = prevMode === 'battle' ? 'field' : prevMode; this.B = null; Game.noEnc = 4;
     Audio8.play(Game.map.bgm);
     await fadeIn();
@@ -46,7 +45,7 @@ const Battle = {
       if (c === 1) {
         const list = P.spells().filter(k => DATA.spells[k].battle);
         if (!list.length) { await this.log('まだ じゅもんを おぼえていない。', 30); continue; }
-        const i = await menu({ items: list.map(k => ({ label: DATA.spells[k].name, right: 'MP' + DATA.spells[k].mp, disabled: Game.S.mp < DATA.spells[k].mp })), x: 24, y: 40, w: 112, allowDisabled: true });
+        const i = await menu({ items: list.map(k => ({ label: DATA.spells[k].name, right: 'MP' + DATA.spells[k].mp, disabled: Game.S.mp < DATA.spells[k].mp })), x: 72, y: 84, w: 88, rowH: 10, allowDisabled: true });
         if (i < 0) continue;
         if (Game.S.mp < DATA.spells[list[i]].mp) { await this.log('MPが たりない！', 30); continue; }
         return { type: 'spell', id: list[i] };
@@ -54,7 +53,7 @@ const Battle = {
       if (c === 2) {
         const list = invItems(it => it.kind === 'use' || it.kind === 'key');
         if (!list.length) { await this.log('なにも もっていない。', 30); continue; }
-        const i = await menu({ items: list.map(o => itemLabel(o.e)), x: 16, y: 30, w: 136, maxRows: 5 });
+        const i = await menu({ items: list.map(o => itemLabel(o.e)), x: 48, y: 84, w: 112, rowH: 10, maxRows: 5 });
         if (i < 0) continue;
         const it = DATA.items[list[i].e.id];
         if (it.kind !== 'use' || it.battle === false) { await this.log('それは いま つかえない。', 30); continue; }
@@ -68,10 +67,10 @@ const Battle = {
     return d;
   },
   async hitEnemy(d) {
-    const B = this.B; B.hp = Math.max(0, B.hp - d); Audio8.sfx('hit'); B.blink = 12; await wait(14);
+    const B = this.B; B.hp = Math.max(0, B.hp - d); Audio8.sfx('hit'); B.eshake = 12; await wait(14);
   },
   async hurtPlayer(d) {
-    const S = Game.S; S.hp = Math.max(0, S.hp - d); Audio8.sfx('hurt'); this.B.shake = 14; this.B.flash = 6; await wait(14);
+    const S = Game.S; S.hp = Math.max(0, S.hp - d); Audio8.sfx('hurt'); this.B.shake = 12; await wait(14);
   },
   async playerAct(cmd) {
     const B = this.B, S = Game.S;
@@ -92,7 +91,7 @@ const Battle = {
       else if (sp.type === 'attack') {
         const mul = (B.m.weak && B.m.weak[sp.elem]) || 1;
         const d = Math.max(1, Math.floor(rint(...sp.power) * mul));
-        B.flashE = 10; await this.hitEnemy(d);
+        await this.hitEnemy(d);
         if (mul > 1) await this.log('こうかは ばつぐんだ！', 6);
         if (mul < 1) await this.log('あまり きいていない……', 6);
         await this.log(`${B.m.name}に ${d}ポイントの ダメージ！`);
@@ -191,7 +190,7 @@ const Battle = {
     const S = Game.S;
     Audio8.play(null); Audio8.sfx('die');
     await this.log('{name}は ちからつきた……', 60);
-    await fadeOut(true); await wait(30);
+    await fadeOut(); await wait(30);
     UI.stack = [];
     Game.mode = 'field'; this.B = null;
     S.hp = P.maxhp(); S.mp = P.maxmp(); S.poison = false; S.gold = Math.floor(S.gold / 2);
@@ -203,7 +202,7 @@ const Battle = {
   },
   draw() {
     const B = this.B, S = Game.S;
-    const sx = B.shake > 0 ? ((B.shake & 2) ? 3 : -3) : 0; if (B.shake > 0) B.shake--;
+    const sx = B.shake > 0 ? ((B.shake & 4) ? 2 : -2) : 0; if (B.shake > 0) B.shake--;
     ctx.save(); ctx.translate(sx, 0);
     fillScreen(0);
     // 背景
@@ -211,15 +210,14 @@ const Battle = {
     ctx.fillStyle = PAL[1];
     for (let x = 0; x < W; x += 8) for (let y = 70; y < 96; y += 6) ctx.fillRect(x + ((y / 6) % 2) * 4, y, cave ? 3 : 2, 1);
     ctx.fillRect(0, 68, W, 1);
-    if (cave) { ctx.fillStyle = PAL[2]; for (let x = 0; x < W; x += 16) ctx.fillRect(x, 30, 1, 38); }
     // 敵
     const spr = B.spr;
-    if (spr && B.sink < 1 && !(B.blink > 0 && (B.blink & 2))) {
-      const x = Math.round(80 - spr.width / 2), base = 94, h = Math.round(spr.height * (1 - B.sink));
+    if (spr && B.sink < 1) {
+      const x = Math.round(80 - spr.width / 2) + (B.eshake > 0 ? ((B.eshake & 4) ? 2 : -2) : 0), base = 94, h = Math.round(spr.height * (1 - B.sink));
       const y = base - spr.height;
       if (h > 0) ctx.drawImage(spr, 0, 0, spr.width, h, x, y + (spr.height - h), spr.width, h);
     }
-    if (B.blink > 0) B.blink--;
+    if (B.eshake > 0) B.eshake--;
     // ステータス
     drawWin(0, 0, W, 28);
     drawText(S.name, 7, 6); drawText('Lv' + S.lv, 56, 6); if (S.poison) drawText('どく', 120, 6, 2);
@@ -228,6 +226,5 @@ const Battle = {
     drawWin(0, 96, W, 48);
     B.log.forEach((ln, i) => { let s = ln; if (B.typing && i === B.log.length - 1) s = [...ln].slice(0, B.typing.n).join(''); drawText(s, 8, 104 + i * 12); });
     ctx.restore();
-    if (B.flashE > 0) { B.flashE--; INVERT = (B.flashE & 2) > 0; } else INVERT = false;
   },
 };

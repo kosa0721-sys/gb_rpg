@@ -35,7 +35,7 @@ async function startNew() {
     await say(['まえの ぼうけんのしょは', 'きえてしまいます。', 'よろしいですか？'], { keep: true });
     if (await choose(['はい', 'いいえ']) !== 0) return;
   }
-  await fadeOut(true);
+  await fadeOut();
   const name = await NameEntry.run();
   Game.S = newState(name);
   await Intro.run();
@@ -46,7 +46,7 @@ async function startNew() {
 }
 async function continueGame() {
   const s = loadSave(); if (!s) return;
-  await fadeOut(true);
+  await fadeOut();
   Game.S = Object.assign(newState(s.name), s);
   Game.mode = 'field'; loadMap(s.map, s.x, s.y, s.dir);
   await fadeIn();
@@ -95,12 +95,12 @@ const NameEntry = {
 };
 const Intro = {
   async run() {
-    await fadeOut(true);
+    await fadeOut();
     Game.mode = 'intro'; Audio8.play('shrine');
     for (const page of DATA.intro) {
       this.lines = page.map(fmt); await fadeIn(); Input.clear();
       for (let i = 0; i < (TURBO ? 1 : 150); i++) { const b = Input.take(); if (b === 'A' || b === 'start') break; await wait(1); }
-      await fadeOut(true);
+      await fadeOut();
     }
     this.lines = [];
   },
@@ -111,17 +111,17 @@ const Ending = {
     const S = Game.S;
     S.flags.cleared = true; if (!S.clearTime) S.clearTime = S.time;
     UI.stack = [];
-    Audio8.play(null); await fadeOut(true);
+    Audio8.play(null); await fadeOut();
     Game.mode = 'ending'; Audio8.play('ending'); Audio8.sfx('fanfare');
     for (const page of DATA.endingText) {
       this.lines = page.map(fmt); await fadeIn(); Input.clear();
       for (let i = 0; i < (TURBO ? 1 : 240); i++) { const b = Input.take(); if (b === 'A') break; await wait(1); }
-      await fadeOut(true);
+      await fadeOut();
     }
     this.lines = ['～ おわり ～', '', `クリアタイム ${fmtTime(S.clearTime)}`, `レベル ${S.lv}  たおした かず ${S.kills}`, '', 'THANK YOU FOR PLAYING!'];
     await fadeIn(); await wait(30); Input.clear();
     for (;;) { const b = Input.take(); if (b === 'A' || b === 'start' || TURBO) break; await wait(1); }
-    await fadeOut(true);
+    await fadeOut();
     Game.mode = 'field'; Audio8.play(Game.map.bgm); saveGame(true);
     await fadeIn();
     await say(['ぼうけんのしょに きろくしました。', 'このまま たびを つづけられます。']);
@@ -171,7 +171,7 @@ window.__test = {
       S: S && JSON.parse(JSON.stringify(S)), atk: S && P.atk(), def: S && P.def(), agi: S && P.agi(), maxhp: S && P.maxhp(),
       battle: Battle.B && { id: Battle.B.id, hp: Battle.B.hp, log: Battle.B.log.slice() },
       msg: Game.lastMsg && UI.stack.includes(Game.lastMsg) ? Game.lastMsg.pages.flat().join('/') : null,
-      menu: (UI.top() && UI.top().items) ? UI.top().items.map(i => i.label) : null, sel: UI.top() && UI.top().sel, bgm: Audio8.current, save: !!loadSave() };
+      menu: (UI.top() && UI.top().items) ? UI.top().items.map(i => i.label) : null, sel: UI.top() && UI.top().sel, bgm: Audio8.current, save: !!loadSave(), npcs: Game.npcs ? Game.npcs.filter(n => !npcGone(n)).map(n => n.def.id) : [], fade: FADE };
   },
   press(b) { Input.tap(b); }, hold(b) { Input.press(b); }, release(b) { Input.release(b); },
   turbo(on = true) { TURBO = on; }, seed(n) { rngState = n >>> 0; },

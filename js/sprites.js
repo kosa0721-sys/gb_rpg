@@ -99,8 +99,8 @@ function buildTiles() {
   });
   const waterF = ph => tile(r => {
     r.rect(0, 0, 16, 16, 1);
-    for (let y = 2; y < 16; y += 5) for (let x = 0; x < 16; x++) { const yy = y + Math.round(Math.sin((x + ph * 4) / 16 * Math.PI * 2)); if ((x + ph * 4) % 8 < 4) r.px(x, yy, 0); }
-    for (let x = 0; x < 16; x += 7) r.px((x + 3 + ph * 2) % 16, 7, 2);
+    for (let y = 2; y < 16; y += 5) for (let x = 0; x < 16; x++) { const yy = y + Math.round(Math.sin((x + ph * 4) / 16 * Math.PI * 2)); if ((x + ph * 2) % 8 < 4) r.px(x, yy, 0); }
+    for (let x = 0; x < 16; x += 7) r.px((x + 3 + ph) % 16, 7, 2);
   });
   SPR.water = waterF(0); SPR.water2 = waterF(1);
   SPR.bridge = tile(r => {
