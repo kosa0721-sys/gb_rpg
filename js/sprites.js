@@ -1,0 +1,307 @@
+// ===== ドット絵（すべてコードで生成） =====
+'use strict';
+const PAL = ['#9bbc0f', '#8bac0f', '#306230', '#0f380f']; // 0:いちばん明るい → 3:いちばん暗い
+const PAL_RGB = PAL.map(h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
+const SPR = {};
+
+function mkCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+// --- ラスター（ピクセル単位で描いて、最後に自動でふちどり） ---
+class Raster {
+  constructor(w, h) { this.w = w; this.h = h; this.g = new Int8Array(w * h).fill(-1); }
+  px(x, y, c) { x |= 0; y |= 0; if (x >= 0 && y >= 0 && x < this.w && y < this.h) this.g[y * this.w + x] = c; return this; }
+  get(x, y) { return (x >= 0 && y >= 0 && x < this.w && y < this.h) ? this.g[y * this.w + x] : -1; }
+  ell(cx, cy, rx, ry, c, clip) {
+    for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
+      const dx = (x + 0.5 - cx) / rx, dy = (y + 0.5 - cy) / ry;
+      if (dx * dx + dy * dy <= 1 && (!clip || clip(x, y))) this.px(x, y, c);
+    }
+    return this;
+  }
+  rect(x, y, w, h, c) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.px(x + i, y + j, c); return this; }
+  poly(pts, c) {
+    let minY = 1e9, maxY = -1e9; pts.forEach(p => { minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]); });
+    for (let y = Math.floor(minY); y <= Math.ceil(maxY); y++) {
+      const yy = y + 0.5, xs = [];
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        if ((a[1] <= yy && b[1] > yy) || (b[1] <= yy && a[1] > yy)) xs.push(a[0] + (yy - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+      }
+      xs.sort((p, q) => p - q);
+      for (let i = 0; i + 1 < xs.length; i += 2) for (let x = Math.round(xs[i]); x < Math.round(xs[i + 1]); x++) this.px(x, y, c);
+    }
+    return this;
+  }
+  line(x0, y0, x1, y1, c, t = 1) {
+    const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+    for (let i = 0; i <= n; i++) { const x = Math.round(x0 + (x1 - x0) * i / n), y = Math.round(y0 + (y1 - y0) * i / n); this.rect(x - (t >> 1), y - (t >> 1), t, t, c); }
+    return this;
+  }
+  outline(c = 3) {
+    const add = [];
+    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
+      if (this.get(x, y) !== -1) continue;
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const v = this.get(x + dx, y + dy); return v !== -1 && v !== c; })) add.push([x, y]);
+    }
+    add.forEach(([x, y]) => this.px(x, y, c));
+    return this;
+  }
+  mirror() { // 左半分を右へコピー
+    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w / 2; x++) this.g[y * this.w + (this.w - 1 - x)] = this.g[y * this.w + x];
+    return this;
+  }
+  canvas() {
+    const cv = mkCanvas(this.w, this.h), cx = cv.getContext('2d'), im = cx.createImageData(this.w, this.h);
+    for (let i = 0; i < this.g.length; i++) { const v = this.g[i]; if (v < 0) continue; const [r, g, b] = PAL_RGB[v]; im.data.set([r, g, b, 255], i * 4); }
+    cx.putImageData(im, 0, 0); return cv;
+  }
+}
+
+// --- 文字列ドット絵: '0'-'3' = 色, それ以外 = 透明 ---
+function art(rows, flip) {
+  const r = new Raster(rows[0].length, rows.length);
+  rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch >= '0' && ch <= '3') r.px(flip ? r.w - 1 - x : x, y, +ch); }));
+  return r;
+}
+function seeded(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+
+// ================= タイル =================
+function tile(fn) { const r = new Raster(16, 16); fn(r); return r.canvas(); }
+function grassBase(r, seed = 1, dense = 1) {
+  r.rect(0, 0, 16, 16, 0); const rnd = seeded(seed);
+  for (let i = 0; i < 3 * dense; i++) { const x = 1 + Math.floor(rnd() * 13), y = 2 + Math.floor(rnd() * 12); r.px(x, y, 1); r.px(x + 2, y, 1); r.px(x + 1, y + 1, 1); }
+}
+function treeShape(r, cx, cy, s) {
+  r.ell(cx, cy, s, s * 0.9, 2); r.ell(cx - s * 0.3, cy - s * 0.35, s * 0.45, s * 0.35, 1);
+  r.rect(cx - 1, cy + s * 0.8 - 1, 2, 3, 3);
+}
+function buildTiles() {
+  SPR.grass = tile(r => grassBase(r, 3));
+  SPR.grass2 = tile(r => { grassBase(r, 9); [[4, 5], [11, 10]].forEach(([x, y]) => { r.px(x, y, 2); r.px(x - 1, y + 1, 2); r.px(x + 1, y + 1, 2); r.px(x, y + 2, 2); r.px(x, y + 1, 0); }); });
+  SPR.flower = tile(r => { grassBase(r, 5); [[3, 3], [11, 4], [6, 10], [13, 12]].forEach(([x, y]) => { r.px(x, y, 3); r.px(x - 1, y + 1, 2); r.px(x + 1, y + 1, 2); r.px(x, y + 2, 2); r.px(x, y + 1, 0); }); });
+  SPR.forest = tile(r => {
+    grassBase(r, 7);
+    const t = new Raster(16, 16); treeShape(t, 5, 5, 4.2); treeShape(t, 11, 10, 4.2); t.outline(3);
+    for (let i = 0; i < 256; i++) if (t.g[i] >= 0) r.g[i] = t.g[i];
+  });
+  SPR.tree = tile(r => {
+    grassBase(r, 11);
+    const t = new Raster(16, 16); t.ell(8, 7, 7, 6.5, 2); t.ell(5.5, 4.5, 3, 2.2, 1); t.ell(10, 9, 2, 1.5, 1); t.rect(7, 13, 2, 3, 3); t.outline(3);
+    for (let i = 0; i < 256; i++) if (t.g[i] >= 0) r.g[i] = t.g[i];
+  });
+  SPR.mountain = tile(r => {
+    r.rect(0, 0, 16, 16, 0);
+    const t = new Raster(16, 16);
+    t.poly([[8, 1], [15.5, 15], [0.5, 15]], 2); t.poly([[8, 1], [8, 15], [0.5, 15]], 1);
+    t.poly([[8, 1], [10.5, 6], [8, 5], [6, 6.5]], 0);
+    t.outline(3); for (let i = 0; i < 256; i++) if (t.g[i] >= 0) r.g[i] = t.g[i];
+    r.line(0, 15, 15, 15, 3);
+  });
+  const waterF = ph => tile(r => {
+    r.rect(0, 0, 16, 16, 1);
+    for (let y = 2; y < 16; y += 5) for (let x = 0; x < 16; x++) { const yy = y + Math.round(Math.sin((x + ph * 4) / 16 * Math.PI * 2)); if ((x + ph * 4) % 8 < 4) r.px(x, yy, 0); }
+    for (let x = 0; x < 16; x += 7) r.px((x + 3 + ph * 2) % 16, 7, 2);
+  });
+  SPR.water = waterF(0); SPR.water2 = waterF(1);
+  SPR.bridge = tile(r => {
+    r.rect(0, 0, 16, 16, 1); r.rect(2, 0, 12, 16, 0);
+    for (let y = 0; y < 16; y += 4) r.line(2, y, 13, y, 2);
+    r.rect(1, 0, 1, 16, 3); r.rect(14, 0, 1, 16, 3);
+  });
+  SPR.path = tile(r => { r.rect(0, 0, 16, 16, 1); const rnd = seeded(4); for (let i = 0; i < 6; i++) r.px(Math.floor(rnd() * 16), Math.floor(rnd() * 16), 0); for (let i = 0; i < 3; i++) r.px(Math.floor(rnd() * 16), Math.floor(rnd() * 16), 2); });
+  SPR.village = tile(r => {
+    grassBase(r, 2);
+    const t = new Raster(16, 16);
+    t.poly([[4, 2], [8, 6], [0, 6]], 2); t.rect(1, 6, 6, 5, 0); t.rect(3, 8, 2, 3, 3);
+    t.poly([[11.5, 6], [16, 10], [7, 10]], 2); t.rect(8, 10, 7, 5, 0); t.rect(10.5, 12, 2, 3, 3);
+    t.outline(3); for (let i = 0; i < 256; i++) if (t.g[i] >= 0) r.g[i] = t.g[i];
+  });
+  SPR.caveIcon = tile(r => {
+    r.rect(0, 0, 16, 16, 0);
+    const t = new Raster(16, 16); t.poly([[8, 0], [16, 16], [0, 16]], 2); t.poly([[8, 0], [8, 16], [0, 16]], 1); t.ell(8, 14, 4, 5, 3); t.outline(3);
+    for (let i = 0; i < 256; i++) if (t.g[i] >= 0) r.g[i] = t.g[i];
+  });
+  SPR.shrineIcon = tile(r => {
+    grassBase(r, 6);
+    const t = new Raster(16, 16); t.poly([[8, 1], [15, 6], [1, 6]], 2); t.rect(3, 6, 10, 2, 1); t.rect(4, 8, 2, 7, 0); t.rect(10, 8, 2, 7, 0); t.rect(7, 9, 2, 6, 3); t.rect(2, 14, 12, 2, 1); t.outline(3);
+    for (let i = 0; i < 256; i++) if (t.g[i] >= 0) r.g[i] = t.g[i];
+  });
+  SPR.wall = tile(r => {
+    r.rect(0, 0, 16, 16, 2);
+    for (let y = 0; y < 16; y += 4) { r.line(0, y + 3, 15, y + 3, 3); const off = (y / 4) % 2 ? 0 : 4; for (let x = off; x < 16; x += 8) r.line(x, y, x, y + 2, 3); r.line(0, y, 15, y, 1); }
+  });
+  SPR.floor = tile(r => { r.rect(0, 0, 16, 16, 0); for (let y = 3; y < 16; y += 4) r.line(0, y, 15, y, 1); r.px(5, 1, 1); r.px(12, 5, 1); r.px(3, 9, 1); r.px(10, 13, 1); });
+  SPR.door = tile(r => { r.rect(0, 0, 16, 16, 3); r.rect(2, 2, 12, 14, 1); r.rect(3, 3, 10, 13, 0); for (let y = 6; y < 16; y += 4) r.line(3, y, 12, y, 1); });
+  SPR.counter = tile(r => { r.rect(0, 0, 16, 16, 0); r.rect(0, 3, 16, 5, 1); r.rect(0, 8, 16, 8, 2); r.line(0, 3, 15, 3, 3); r.line(0, 8, 15, 8, 3); r.line(0, 15, 15, 15, 3); r.line(4, 9, 4, 14, 3); r.line(11, 9, 11, 14, 3); });
+  SPR.bed = tile(r => { r.rect(0, 0, 16, 16, 0); r.rect(2, 1, 12, 14, 3); r.rect(3, 2, 10, 4, 0); r.rect(3, 6, 10, 8, 1); r.line(3, 6, 12, 6, 2); });
+  SPR.shelf = tile(r => { r.rect(0, 0, 16, 16, 2); r.rect(1, 1, 14, 6, 3); r.rect(1, 9, 14, 6, 3); r.rect(2, 3, 3, 4, 0); r.rect(6, 2, 2, 5, 1); r.rect(10, 4, 4, 3, 0); r.rect(2, 11, 4, 4, 1); r.rect(8, 10, 2, 5, 0); r.rect(11, 12, 3, 3, 1); });
+  SPR.well = tile(r => { grassBase(r, 8); const t = new Raster(16, 16); t.ell(8, 9, 7, 6, 1); t.ell(8, 8.5, 4.5, 3.5, 3); t.rect(2, 1, 1, 6, 2); t.rect(13, 1, 1, 6, 2); t.rect(2, 1, 12, 1, 2); t.outline(3); for (let i = 0; i < 256; i++) if (t.g[i] >= 0) r.g[i] = t.g[i]; });
+  SPR.sign = tile(r => { grassBase(r, 12); const t = new Raster(16, 16); t.rect(2, 3, 12, 7, 1); t.line(4, 5, 11, 5, 2); t.line(4, 7, 9, 7, 2); t.rect(7, 10, 2, 5, 2); t.outline(3); for (let i = 0; i < 256; i++) if (t.g[i] >= 0) r.g[i] = t.g[i]; });
+  SPR.rock = tile(r => { r.rect(0, 0, 16, 16, 2); r.line(0, 15, 15, 15, 3); r.line(15, 0, 15, 15, 3); r.line(0, 7, 15, 7, 3); r.line(7, 0, 7, 7, 3); r.line(3, 8, 3, 15, 3); r.line(11, 8, 11, 15, 3);
+    r.line(0, 0, 6, 0, 1); r.line(8, 0, 14, 0, 1); r.line(0, 8, 2, 8, 1); r.line(4, 8, 10, 8, 1); r.line(12, 8, 14, 8, 1); r.px(2, 3, 3); r.px(11, 4, 3); r.px(7, 12, 3); });
+  SPR.cfloor = tile(r => { r.rect(0, 0, 16, 16, 1); const rnd = seeded(31); for (let i = 0; i < 5; i++) r.px(Math.floor(rnd() * 16), Math.floor(rnd() * 16), 2); r.px(4, 4, 0); r.px(12, 11, 0); });
+  SPR.stairsDown = tile(r => { r.rect(0, 0, 16, 16, 3); for (let i = 0; i < 4; i++) { r.rect(1 + i, 1 + i * 3, 14 - i * 2, 2, i < 2 ? 1 : 2); } });
+  SPR.stairsUp = tile(r => { r.rect(0, 0, 16, 16, 1); for (let i = 0; i < 4; i++) { r.rect(4 - i, 2 + i * 3, 8 + i * 2, 2, 0); r.line(4 - i, 4 + i * 3, 11 + i, 4 + i * 3, 3); } });
+  const chest = open => tile(r => {
+    r.rect(0, 0, 16, 16, 1);
+    const t = new Raster(16, 16);
+    if (!open) { t.rect(2, 5, 12, 9, 2); t.rect(2, 4, 12, 4, 1); t.line(2, 8, 13, 8, 3); t.rect(7, 7, 2, 3, 0); }
+    else { t.rect(2, 7, 12, 7, 2); t.rect(3, 8, 10, 2, 3); t.rect(2, 2, 12, 4, 1); }
+    t.outline(3); for (let i = 0; i < 256; i++) if (t.g[i] >= 0) r.g[i] = t.g[i];
+  });
+  SPR.chest = chest(false); SPR.chestOpen = chest(true);
+  SPR.spring = tile(r => { r.rect(0, 0, 16, 16, 1); const t = new Raster(16, 16); t.ell(8, 8, 7, 6, 0); t.ell(8, 8, 4.5, 3.5, 1); t.px(6, 6, 0); t.px(10, 9, 0); t.outline(2); for (let i = 0; i < 256; i++) if (t.g[i] >= 0) r.g[i] = t.g[i]; });
+  SPR.altar = tile(r => { r.rect(0, 0, 16, 16, 0); for (let y = 3; y < 16; y += 4) r.line(0, y, 15, y, 1); const t = new Raster(16, 16); t.rect(5, 7, 6, 8, 1); t.rect(3, 13, 10, 2, 2); t.rect(7, 3, 2, 4, 0); t.px(7, 1, 2); t.px(8, 0, 1); t.px(8, 2, 2); t.outline(3); for (let i = 0; i < 256; i++) if (t.g[i] >= 0) r.g[i] = t.g[i]; });
+  SPR.pedestal = tile(r => { r.rect(0, 0, 16, 16, 1); const t = new Raster(16, 16); t.rect(4, 8, 8, 7, 0); t.rect(3, 7, 10, 2, 1); t.rect(3, 14, 10, 2, 2); t.outline(3); for (let i = 0; i < 256; i++) if (t.g[i] >= 0) r.g[i] = t.g[i]; });
+  SPR.orb = (() => { const t = new Raster(10, 10); t.ell(5, 5, 4, 4, 0); t.px(3, 3, 1); t.outline(3); return t.canvas(); })();
+  SPR.blank = tile(r => r.rect(0, 0, 16, 16, 3));
+}
+
+// ================= キャラクター =================
+const HERO = {
+  down: [
+    '......3333......',
+    '....33222233....',
+    '...3222222223...',
+    '..322222222223..',
+    '..323333333323..',
+    '..330000000033..',
+    '..300300003003..',
+    '..300300003003..',
+    '...3000000003...',
+    '....33000033....',
+    '...3122332213...',
+    '..310122221013..',
+    '..300122221003..',
+    '...3311221133...',
+  ],
+  up: [
+    '......3333......',
+    '....33222233....',
+    '...3222222223...',
+    '..322222222223..',
+    '..322222222223..',
+    '..332222222233..',
+    '..322222222223..',
+    '..322222222223..',
+    '...3222222223...',
+    '....33222233....',
+    '...3122222213...',
+    '..310122221013..',
+    '..300122221003..',
+    '...3311221133...',
+  ],
+  side: [
+    '......3333......',
+    '....332222333...',
+    '...32222222223..',
+    '..3222222222223.',
+    '..3222223333333.',
+    '..3222230000003.',
+    '..3222300003003.',
+    '..3222300003003.',
+    '...322300000003.',
+    '....3330000033..',
+    '.....31222213...',
+    '....3101222213..',
+    '....3001222213..',
+    '.....31122113...',
+  ],
+};
+const LEGS = { a: ['...3223..3223...', '...3333..3333...'], b: ['....32233223....', '....33333333....'], sa: ['.....322.322....', '.....333.333....'], sb: ['......32223.....', '......33333.....'] };
+
+const NPC_HEADS = {
+  elder: ['......3333......', '....33000033....', '...3000000003...', '..300000000003..', '..300000000003..', '..330000000033..', '..300300003003..', '..300000000003..', '...3000000003...', '....30333303....'],
+  man: ['................', '.....333333.....', '....32222223....', '...3222222223...', '..322222222223..', '..322000000223..', '..300300003003..', '..300300003003..', '...3000000003...', '....33000033....'],
+  boy: ['................', '....3.3333.3....', '....32222223....', '...3222222223...', '..322222222223..', '..322000000223..', '..300300003003..', '..300300003003..', '...3000000003...', '....33000033....'],
+  woman: ['................', '.....333333.....', '....32222223....', '...3222222223...', '..322222222223..', '..322000000223..', '..320300003023..', '..320300003023..', '..320000000023..', '..3233000033223.'],
+  merchant: ['......3333......', '....33111133....', '...3111111113...', '..311111111113..', '..333333333333..', '..300000000003..', '..300300003003..', '..300300003003..', '...3003333003...', '....33000033....'],
+  guard: ['......3333......', '....33111133....', '...3111111113...', '..311111111113..', '..313333333313..', '..330000000033..', '..300300003003..', '..300300003003..', '...3000000003...', '....33000033....'],
+  oldman: ['................', '.....333333.....', '....30000003....', '...3000000003...', '..300000000003..', '..300000000003..', '..300300003003..', '..300000000003..', '...3033333303...', '....33000033....'],
+  hermit: ['......3333......', '....33222233....', '...3222222223...', '..322222222223..', '..322000000223..', '..320300003023..', '..320300003023..', '..320000000023..', '..3220000002 3..'.replace(' ', '2'), '..3222000022 3..'.replace(' ', '2')],
+};
+const NPC_BODIES = {
+  elder: ['...3200000023...', '..312000000213..', '..300222222003..', '...3122222213...', '...3222..2223...', '...3333..3333...'],
+  man: ['...3111111113...', '..311111111113..', '..300111111003..', '...3322222233...', '...3223..3223...', '...3333..3333...'],
+  boy: ['...3211111123...', '..301111111103..', '..300111111003..', '...3322222233...', '....323..323....', '....333..333....'],
+  woman: ['..322111111223..', '..321111111123..', '..300111111003..', '...3111111113...', '..311111111113..', '..333333333333..'],
+  merchant: ['...3122222213...', '..310122221013..', '..300111111003..', '...3311111133...', '...3223..3223...', '...3333..3333...'],
+  guard: ['...3122112213...', '..311122221113..', '..300122221003..', '...3311221133...', '...3223..3223...', '...3333..3333...'],
+  oldman: ['...3222222223...', '..322222222223..', '..300222222003..', '...3222222223...', '...3223..3223...', '...3333..3333...'],
+  hermit: ['..322222222223..', '..322222222223..', '..300222222003..', '..322222222223..', '..322222222223..', '..333333333333..'],
+};
+function buildChars() {
+  const mk = (head, legs, flip) => art([...head, ...legs], flip).canvas();
+  SPR.hero = {
+    down: [mk(HERO.down, LEGS.a), mk(HERO.down, LEGS.b)],
+    up: [mk(HERO.up, LEGS.a), mk(HERO.up, LEGS.b)],
+    right: [mk(HERO.side, LEGS.sa), mk(HERO.side, LEGS.sb)],
+    left: [mk(HERO.side, LEGS.sa, true), mk(HERO.side, LEGS.sb, true)],
+  };
+  for (const k in NPC_HEADS) {
+    const body = NPC_BODIES[k];
+    const a = art([...NPC_HEADS[k], ...body]).canvas();
+    // 歩きアニメ：最後の2行を少し変える
+    const b2 = body.slice(); b2[4] = b2[4].replace('3223..3223', '.3223.3223').replace('323..323', '.323.323.'); 
+    const b = art([...NPC_HEADS[k], ...b2]).canvas();
+    SPR['npc_' + k] = [a, b];
+  }
+  // マップ上のドラゴン（32x32）
+  const d = new Raster(32, 32);
+  d.poly([[16, 10], [1, 2], [4, 12], [0, 18], [10, 18]], 3); d.poly([[16, 10], [31, 2], [28, 12], [32, 18], [22, 18]], 3);
+  d.ell(16, 20, 9, 9, 2); d.ell(16, 23, 5, 5, 1); d.ell(16, 9, 6, 5, 2); d.poly([[11, 6], [9, 0], [13, 4]], 1); d.poly([[21, 6], [23, 0], [19, 4]], 1);
+  d.px(13, 9, 0); d.px(19, 9, 0); d.line(14, 12, 18, 12, 3); d.rect(9, 27, 4, 3, 2); d.rect(19, 27, 4, 3, 2); d.outline(3);
+  SPR.npc_dragonMap = [d.canvas(), d.canvas()];
+  // カーソル
+  SPR.cursor = art(['3...', '33..', '333.', '3333', '333.', '33..', '3...']).canvas();
+  SPR.cursorL = art(['0...', '00..', '000.', '0000', '000.', '00..', '0...']).canvas();
+}
+
+// ================= モンスター =================
+const MON = {
+  purun() { const r = new Raster(32, 28); r.ell(16, 18, 13, 9, 1); r.poly([[16, 1], [6, 15], [26, 15]], 1); r.ell(10, 12, 3, 2, 0); r.px(9, 15, 0);
+    r.rect(11, 16, 2, 4, 3); r.rect(19, 16, 2, 4, 3); r.px(11, 16, 0); r.px(19, 16, 0); r.line(13, 22, 19, 22, 3); r.px(12, 21, 3); r.px(20, 21, 3); r.ell(16, 25, 9, 1.5, 2); return r.outline(); },
+  rat() { const r = new Raster(40, 30); r.line(30, 22, 38, 12, 3, 2); r.ell(21, 18, 12, 8, 2); r.ell(22, 21, 8, 4, 1); r.ell(11, 16, 7, 6, 2); r.ell(9, 8, 3.5, 3.5, 1); r.ell(15, 8, 3.5, 3.5, 1);
+    r.ell(9, 8, 1.5, 1.5, 0); r.ell(15, 8, 1.5, 1.5, 0); r.ell(5, 18, 3, 2.5, 1); r.px(3, 17, 3); r.rect(9, 14, 2, 2, 0); r.px(10, 15, 3); r.rect(6, 21, 1, 2, 0); r.rect(8, 21, 1, 2, 0);
+    r.rect(13, 25, 4, 3, 1); r.rect(24, 25, 4, 3, 1); return r.outline(); },
+  bat() { const r = new Raster(44, 28); r.poly([[22, 11], [2, 3], [6, 10], [1, 15], [9, 14], [11, 20], [16, 15], [22, 16]], 2);
+    r.line(4, 5, 12, 15, 1); r.line(18, 10, 9, 13, 1); r.mirror(); r.ell(22, 13, 6, 7, 3); r.poly([[17, 8], [17, 2], [20, 7]], 3); r.poly([[27, 8], [27, 2], [24, 7]], 3);
+    r.rect(19, 11, 2, 2, 0); r.rect(24, 11, 2, 2, 0); r.px(20, 18, 0); r.px(24, 18, 0); r.px(20, 17, 0); r.px(24, 17, 0); return r.outline(); },
+  shroom() { const r = new Raster(34, 34); r.ell(17, 13, 15, 11, 2, (x, y) => y <= 15); r.rect(4, 14, 26, 2, 1); r.ell(10, 8, 3, 2.5, 0); r.ell(21, 5, 3, 2, 0); r.ell(25, 11, 2.5, 2, 0); r.ell(15, 12, 2, 1.5, 0);
+    r.rect(10, 16, 14, 12, 0); r.rect(13, 19, 2, 4, 3); r.rect(20, 19, 2, 4, 3); r.line(15, 25, 19, 25, 3); r.ell(11, 30, 4, 2.5, 1); r.ell(23, 30, 4, 2.5, 1); r.line(10, 19, 4, 24, 0, 2); r.line(24, 19, 30, 24, 0, 2); return r.outline(); },
+  goblin() { const r = new Raster(40, 44); r.line(32, 4, 30, 22, 2, 4); r.ell(32, 5, 4, 4, 2); r.px(31, 3, 1); r.px(34, 6, 1);
+    r.rect(12, 20, 16, 13, 2); r.rect(12, 24, 16, 2, 3); r.rect(13, 33, 5, 8, 1); r.rect(22, 33, 5, 8, 1); r.rect(11, 40, 7, 3, 3); r.rect(22, 40, 7, 3, 3);
+    r.line(12, 22, 6, 30, 1, 3); r.line(28, 22, 31, 21, 1, 3); r.poly([[11, 9], [2, 4], [11, 14]], 1); r.poly([[29, 9], [38, 4], [29, 14]], 1); r.ell(20, 11, 9, 9, 1);
+    r.rect(15, 9, 3, 3, 0); r.rect(23, 9, 3, 3, 0); r.px(16, 10, 3); r.px(24, 10, 3); r.line(14, 7, 18, 8, 3); r.line(26, 7, 22, 8, 3); r.line(16, 16, 24, 16, 3); r.px(17, 15, 0); r.px(23, 15, 0); return r.outline(); },
+  skel() { const r = new Raster(40, 46); r.line(31, 4, 31, 30, 1, 2); r.rect(28, 28, 7, 2, 2); r.ell(20, 9, 8, 8, 0); r.rect(15, 15, 10, 4, 0); r.ell(17, 9, 2.2, 2.5, 3); r.ell(23, 9, 2.2, 2.5, 3); r.px(20, 12, 3);
+    for (let x = 16; x <= 24; x += 2) r.px(x, 17, 3);
+    r.line(20, 19, 20, 32, 0, 2); for (let y = 21; y <= 28; y += 3) r.line(14, y, 26, y, 0); r.line(14, 21, 8, 30, 0, 2); r.line(26, 21, 30, 29, 0, 2); r.ell(8, 30, 6, 7, 1); r.ell(8, 30, 2, 2, 2);
+    r.rect(15, 32, 10, 3, 0); r.line(16, 35, 15, 44, 0, 2); r.line(24, 35, 25, 44, 0, 2); return r.outline(); },
+  mage() { const r = new Raster(40, 46); r.line(32, 6, 32, 44, 2, 2); r.ell(32, 5, 4, 4, 0); r.px(31, 4, 1); r.poly([[20, 8], [6, 44], [30, 44]], 2); r.poly([[20, 16], [13, 44], [20, 44]], 1);
+    r.ell(20, 11, 8, 8, 3); r.poly([[20, 0], [14, 8], [26, 8]], 3); r.ell(20, 13, 5, 4, 3); r.rect(17, 12, 2, 2, 0); r.rect(22, 12, 2, 2, 0);
+    r.ell(30, 24, 3, 2.5, 0); r.ell(11, 25, 3, 2.5, 0); r.rect(8, 42, 22, 2, 3); return r.outline(); },
+  golem() { const r = new Raster(44, 46); r.rect(13, 34, 7, 10, 2); r.rect(25, 34, 7, 10, 2); r.rect(10, 14, 25, 21, 1); r.rect(15, 2, 15, 13, 1); r.rect(2, 14, 8, 22, 2); r.rect(35, 14, 8, 22, 2);
+    r.rect(1, 34, 10, 5, 1); r.rect(34, 34, 10, 5, 1); r.rect(18, 7, 3, 3, 0); r.rect(25, 7, 3, 3, 0); r.line(18, 12, 27, 12, 3);
+    r.line(14, 18, 18, 24, 2); r.line(18, 24, 16, 30, 2); r.line(28, 17, 31, 22, 2); r.line(22, 26, 26, 31, 2); r.rect(16, 3, 4, 2, 0); r.line(11, 15, 34, 15, 0); return r.outline(); },
+  dragon() { const r = new Raster(72, 60);
+    r.poly([[36, 18], [2, 2], [8, 16], [0, 22], [10, 26], [6, 34], [24, 30]], 3); r.line(3, 3, 26, 26, 2); r.line(1, 22, 24, 28, 2);
+    r.poly([[36, 18], [70, 2], [64, 16], [72, 22], [62, 26], [66, 34], [48, 30]], 3); r.line(69, 3, 46, 26, 2); r.line(71, 22, 48, 28, 2);
+    r.line(50, 48, 68, 54, 2, 4); r.poly([[68, 50], [72, 58], [64, 56]], 2);
+    r.ell(36, 38, 16, 15, 2); r.ell(36, 42, 9, 10, 1); for (let y = 36; y <= 50; y += 4) r.line(29, y, 43, y, 2);
+    r.rect(22, 50, 8, 8, 2); r.rect(42, 50, 8, 8, 2); r.rect(20, 56, 12, 3, 3); r.rect(40, 56, 12, 3, 3);
+    r.line(24, 30, 16, 40, 2, 4); r.line(48, 30, 56, 40, 2, 4);
+    r.ell(36, 16, 11, 9, 2); r.rect(29, 20, 14, 7, 2); r.rect(31, 24, 10, 3, 3);
+    r.px(32, 24, 0); r.px(35, 24, 0); r.px(38, 24, 0); r.px(40, 25, 0);
+    r.poly([[27, 12], [20, 0], [30, 8]], 1); r.poly([[45, 12], [52, 0], [42, 8]], 1);
+    r.rect(30, 14, 4, 3, 0); r.rect(38, 14, 4, 3, 0); r.px(31, 15, 3); r.px(40, 15, 3); r.line(29, 12, 34, 13, 3); r.line(43, 12, 38, 13, 3);
+    r.px(33, 21, 3); r.px(39, 21, 3);
+    return r.outline(); },
+};
+function buildMonsters() { for (const k in MON) SPR['mon_' + k] = MON[k]().canvas(); }
+
+// ================= アイコン =================
+function buildIcon() { // タイトル用の剣
+  const r = new Raster(16, 48); r.rect(6, 0, 4, 32, 0); r.line(8, 2, 8, 30, 1); r.rect(1, 32, 14, 3, 2); r.rect(6, 35, 4, 9, 2); r.ell(8, 45, 3, 2.5, 1); r.outline(3);
+  SPR.sword = r.canvas();
+}
+function buildSprites() { buildTiles(); buildChars(); buildMonsters(); buildIcon(); }
