@@ -64,7 +64,7 @@ DATA.accEffects = { regen: 'あるくと HPかいふく', speed: 'すばやさ+1
 // ---------- モンスター ----------
 // actions: w=出やすさ  type: attack / spell / poison / breath / guard
 DATA.monsters = {
-  purun:  { name: 'プルン',       hp: 7,  atk: 7,  def: 2,  agi: 3,  exp: 3,  gold: 3,  spr: 'purun',
+  slime:  { name: 'スライム',     hp: 7,  atk: 7,  def: 2,  agi: 3,  exp: 3,  gold: 3,  spr: 'slime',
             actions: [{ type: 'attack', w: 1 }], drop: { item: 'herb', rate: 1 / 8 } },
   rat:    { name: 'おおネズミ',   hp: 10, atk: 9,  def: 3,  agi: 6,  exp: 4,  gold: 4,  spr: 'rat',
             actions: [{ type: 'attack', w: 1 }], drop: { item: 'herb', rate: 1 / 8 } },
@@ -86,7 +86,7 @@ DATA.monsters = {
 
 // ---------- エンカウント表 ----------
 DATA.encounters = {
-  south:  { rate: 1 / 18, list: [['purun', 5], ['rat', 4], ['bat', 1]] },
+  south:  { rate: 1 / 18, list: [['slime', 5], ['rat', 4], ['bat', 1]] },
   southF: { rate: 1 / 10, list: [['rat', 2], ['bat', 3], ['shroom', 3]] },
   north:  { rate: 1 / 14, list: [['shroom', 3], ['bat', 2], ['goblin', 4]] },
   northF: { rate: 1 / 9,  list: [['shroom', 2], ['goblin', 5], ['bat', 1]] },
