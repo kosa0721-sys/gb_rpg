@@ -259,8 +259,7 @@ function buildChars() {
 
 // ================= モンスター =================
 const MON = {
-  slime() { const r = new Raster(32, 28); r.ell(16, 18, 13, 9, 1); r.poly([[16, 1], [6, 15], [26, 15]], 1); r.ell(10, 12, 3, 2, 0); r.px(9, 15, 0);
-    r.rect(11, 16, 2, 4, 3); r.rect(19, 16, 2, 4, 3); r.px(11, 16, 0); r.px(19, 16, 0); r.line(13, 22, 19, 22, 3); r.px(12, 21, 3); r.px(20, 21, 3); r.ell(16, 25, 9, 1.5, 2); return r.outline(); },
+  slime() { return slimeV3('eye'); },
   rat() { const r = new Raster(40, 30); r.line(30, 22, 38, 12, 3, 2); r.ell(21, 18, 12, 8, 2); r.ell(22, 21, 8, 4, 1); r.ell(11, 16, 7, 6, 2); r.ell(9, 8, 3.5, 3.5, 1); r.ell(15, 8, 3.5, 3.5, 1);
     r.ell(9, 8, 1.5, 1.5, 0); r.ell(15, 8, 1.5, 1.5, 0); r.ell(5, 18, 3, 2.5, 1); r.px(3, 17, 3); r.rect(9, 14, 2, 2, 0); r.px(10, 15, 3); r.rect(6, 21, 1, 2, 0); r.rect(8, 21, 1, 2, 0);
     r.rect(13, 25, 4, 3, 1); r.rect(24, 25, 4, 3, 1); return r.outline(); },
@@ -297,6 +296,73 @@ const MON = {
     r.px(33, 21, 3); r.px(39, 21, 3);
     return r.outline(); },
 };
+// スライム案 v3: 左右非対称のとろけた塊・顔なし。variant 'eye' = 目玉ひとつ / 'core' = 中に核
+function slimeV3(variant = 'eye') {
+  const W2 = 58, H2 = 46, r = new Raster(W2, H2);
+  const C = (x, y, cx, cy, rx, ry) => ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1;
+  const drops = [[6, 33, 35, 2], [12, 33, 34, 1]];                // ぶらさがる しずく（地面には つかない）
+  const inBody = (x, y) => {
+    if (C(x, y, 23, 21, 14, 13)) return true;                     // 左の高い山
+    if (C(x, y, 16, 11, 5.5, 4.5)) return true;                   // てっぺんの こぶ（左に片寄り）
+    if (C(x, y, 38, 25, 11, 9)) return true;                      // 右の くずれかけた肩
+    if (C(x, y, 31, 30, 17, 7)) return true;                      // たるみ
+    if (C(x, y, 9, 28, 6.5, 5)) return true;                      // 左の張り出し（ここから しずく）
+    if (C(x, y, 47, 32, 9.5, 5.5)) return true;                   // 右へ こぼれる
+    if (C(x, y, 54, 36, 4, 3)) return true;
+    if (y >= 30 && y <= 39 && x >= 15 - (y - 30) * 0.3 && x <= 47 + (y - 30) * 0.8 + Math.sin(y * 1.4)) return true; // 水たまりへ とけるすそ
+    if (drops.some(([sx, y0, y1, w]) => x >= sx && x < sx + w && y >= y0 && y <= y1)) return true;
+    return false;
+  };
+  const puddle = (x, y) => C(x, y, 31, 40, 25, 3) || C(x, y, 51, 41, 7, 2.2) || C(x, y, 10, 41.5, 5, 1.5) || C(x, y, 40, 42.8, 10, 1.2);
+  for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) if (puddle(x, y) && !inBody(x, y)) r.px(x, y, !puddle(x, y + 1) ? 2 : (puddle(x, y - 1) ? 1 : 0));
+  const inner = (x, y) => variant === 'core' && C(x, y, 26, 23, 11, 10);
+  for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) {
+    if (!inBody(x, y)) continue;
+    const far = (dx, dy) => !inBody(x + dx, y + dy);
+    let c = 1;
+    if (far(5, 3) && x > 18) c = (x + y) % 2 ? 2 : 1;
+    if (far(3, 2) && x > 16) c = 2;
+    if (far(1, 1) && x > 26) c = 3;
+    if (far(0, 2)) c = Math.max(c, 2);
+    if (inner(x, y) && c === 1) c = (x + y) % 2 ? 0 : 1;           // 核のまわりが ぼんやり光る（すけて見える）
+    r.px(x, y, c);
+  }
+  // しずくの先
+  for (const [sx, , y1, w] of drops) { r.rect(sx - (w > 1 ? 0 : 1), y1 + 1, w + (w > 1 ? 0 : 2), 2, 2); r.px(sx, y1 + 1, 1); r.px(sx, y1 - 1, 0); }
+  // 体の表面を流れる しめった すじ（ディザで うっすら）
+  for (const [x, y0, y1] of [[44, 24, 31], [51, 31, 35]]) for (let y = y0; y <= y1; y++) if (y % 2 === 0) r.px(x, y, 2);
+  // ぬれた ハイライト
+  for (const [x, y] of [[14, 7], [15, 7], [16, 7], [12, 8], [13, 8], [11, 10], [24, 9], [25, 9], [26, 10], [10, 15], [10, 16], [10, 18], [35, 17], [36, 17], [6, 25], [7, 25]]) r.px(x, y, 0);
+  for (const [x, y] of [[13, 38], [14, 38], [42, 41], [43, 41], [52, 39], [53, 39]]) r.px(x, y, 0);
+  // あわ
+  const bub = (bx, by) => { r.px(bx, by - 1, 2); r.px(bx - 1, by, 2); r.px(bx + 1, by, 2); r.px(bx, by + 1, 2); r.px(bx - 1, by - 1, 0); };
+  if (variant === 'eye') {
+    bub(40, 26); bub(47, 31); bub(33, 32);
+    // 目玉：ゲルにしずんだ 片目（少し下を にらむ）
+    const ex = 24, ey = 20;
+    r.ell(ex, ey, 8, 7.5, 2);                                       // くぼみ
+    for (let y = ey - 7; y <= ey + 7; y++) for (let x = ex - 8; x <= ex + 8; x++) if (C(x, y, ex, ey, 9, 8.5) && !C(x, y, ex, ey, 7.5, 7) && (x + y) % 2 === 0 && r.get(x, y) === 1) r.px(x, y, 2);
+    r.ell(ex, ey, 6.3, 5.8, 0);                                     // 白目
+    r.line(ex - 6, ey - 1, ex - 4, ey, 1); r.line(ex + 5, ey - 3, ex + 4, ey - 2, 1); r.px(ex - 4, ey + 3, 1); // 血管っぽい影
+    r.ell(ex + 1.5, ey + 1, 3.4, 3.4, 2);                           // 虹彩
+    r.ell(ex + 1.8, ey + 1.3, 1.8, 2, 3);                         // 瞳
+    r.px(ex + 0, ey - 1, 0);                                        // 光
+    // 下まぶた代わりに ゲルが かぶさる
+    for (let x = ex - 7; x <= ex + 7; x++) { const y = ey + 5 + Math.round(Math.abs(x - ex) * 0.25); r.px(x, y, 1); r.px(x, y + 1, 2); if ((x & 1) === 0) r.px(x, y - 1, 1); }
+    r.line(ex - 6, ey - 5, ex + 5, ey - 6, 2);                      // 上の ゲルのふち
+  } else {
+    bub(42, 28); bub(49, 33); bub(37, 19); bub(15, 30);
+    // 核：暗いかたまり＋まわりの膜、こまかい つぶ、根のような すじ
+    const kx = 26, ky = 23;
+    for (const [dx, dy] of [[-7, -2], [-5, 4], [6, -4], [7, 3], [0, -7], [1, 7]]) r.line(kx, ky, kx + dx, ky + dy, 2);
+    r.ell(kx, ky, 5.4, 5, 2); r.ell(kx, ky, 4.1, 3.8, 3); r.ell(kx + 0.6, ky + 0.4, 1.6, 1.4, 2);
+    r.px(kx - 1, ky - 2, 0); r.px(kx - 2, ky - 1, 1);
+    for (const [px, py] of [[18, 19], [33, 18], [31, 30], [20, 29], [35, 24]]) r.px(px, py, 2);
+  }
+  r.outline(3);
+  return r;
+}
+
 function buildMonsters() { for (const k in MON) SPR['mon_' + k] = MON[k]().canvas(); }
 
 // ================= アイコン =================
